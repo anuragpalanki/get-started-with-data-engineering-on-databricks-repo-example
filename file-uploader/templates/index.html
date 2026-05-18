@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Databricks File Uploader</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <script>
+    // Injected by Flask — browser uses these to call Databricks directly
+    window.DATABRICKS_HOST  = {{ databricks_host | tojson }};
+    window.DEFAULT_TOKEN    = {{ default_token   | tojson }};
+  </script>
 </head>
 <body>
 
@@ -17,36 +22,60 @@
       <path d="M3 12l17 10v16L3 28V12z" fill="#fff" fill-opacity=".2"/>
       <path d="M37 12L20 22v16l17-10V12z" fill="#fff" fill-opacity=".3"/>
     </svg>
-    <span>Databricks File Uploader</span>
+    <span class="brand-name">Databricks File Uploader</span>
   </div>
-  <div class="header-status" id="headerStatus">
-    <span class="status-dot" id="statusDot"></span>
-    <span id="statusText">Connecting…</span>
-  </div>
+  <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle catalog browser">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
 </header>
 
+<!-- ── Connection bar ─────────────────────────────────────────────────────── -->
+<div class="conn-bar" id="connBar">
+  <div class="conn-field">
+    <label class="conn-label" for="tokenInput">Access Token</label>
+    <div class="conn-input-wrap">
+      <input type="password" id="tokenInput" class="conn-input" placeholder="dapi…" autocomplete="off" spellcheck="false" />
+      <button class="icon-btn-sm" id="toggleToken" title="Show/hide token">
+        <svg id="eyeIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <div class="conn-field" id="warehouseField" style="display:none">
+    <label class="conn-label" for="warehouseSelect">SQL Warehouse</label>
+    <div class="select-wrap-sm">
+      <select id="warehouseSelect" class="conn-select">
+        <option value="">Select warehouse…</option>
+      </select>
+    </div>
+  </div>
+  <button class="btn btn-connect" id="connectBtn">Connect</button>
+  <div class="conn-status" id="connStatus"></div>
+</div>
+
 <!-- ── Layout ─────────────────────────────────────────────────────────────── -->
-<div class="layout">
+<div class="layout" id="layout">
 
   <!-- ── Sidebar ────────────────────────────────────────────────────────── -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="sidebar-top">
       <div class="sidebar-title">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
         Catalog Browser
       </div>
       <button class="icon-btn" id="refreshBtn" title="Refresh">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
       </button>
     </div>
     <div class="sidebar-search">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
       <input type="text" id="treeSearch" placeholder="Filter…" autocomplete="off" />
     </div>
     <div class="tree" id="catalogTree">
       <div class="tree-empty">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-        <p>Loading catalogs…</p>
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        <p>Connect to browse</p>
       </div>
     </div>
   </aside>
@@ -57,16 +86,15 @@
     <!-- Upload Card -->
     <section class="card" id="uploadCard">
       <div class="card-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
         Upload File
       </div>
 
       <div class="dropzone" id="dropZone" tabindex="0" role="button" aria-label="Upload file area">
         <input type="file" id="fileInput" class="visually-hidden"
           accept=".csv,.tsv,.json,.jsonl,.ndjson,.parquet,.xlsx,.xls,.orc,.avro,.xml,.txt" />
-
         <div class="dropzone-idle" id="dzIdle">
-          <svg class="dropzone-icon" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <svg class="dropzone-icon" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
             <rect x="8" y="14" width="48" height="38" rx="4" stroke="currentColor" stroke-width="2.5"/>
             <polyline points="32 44 32 26 25 33" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
             <polyline points="32 26 39 33" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
@@ -77,21 +105,19 @@
           <button class="btn btn-primary" id="browseBtn">Browse files</button>
           <p class="dropzone-formats">CSV · TSV · JSON · JSONL · Parquet · Excel · ORC · Avro · XML</p>
         </div>
-
         <div class="dropzone-file d-none" id="dzFile">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="12 18 12 12"/><polyline points="9 15 12 12 15 15"/></svg>
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="12 18 12 12"/><polyline points="9 15 12 12 15 15"/></svg>
           <div class="dropzone-file-info">
             <strong id="dzFileName"></strong>
             <span id="dzFileMeta"></span>
           </div>
-          <button class="icon-btn danger" id="clearFileBtn" title="Remove file" aria-label="Remove file">
+          <button class="icon-btn danger" id="clearFileBtn" title="Remove file">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-
         <div class="dropzone-overlay" id="dzOverlay">
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
-          <p>Drop file to upload</p>
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+          <p>Drop to upload</p>
         </div>
       </div>
     </section>
@@ -99,57 +125,45 @@
     <!-- Target Config Card -->
     <section class="card d-none" id="configCard">
       <div class="card-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
         Target Table
       </div>
-
       <div class="target-grid">
         <div class="field">
           <label class="field-label" for="tgtCatalog">Catalog</label>
           <div class="select-wrap">
-            <select id="tgtCatalog">
-              <option value="">Select catalog…</option>
-            </select>
-            <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <select id="tgtCatalog"><option value="">Select catalog…</option></select>
+            <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
           </div>
         </div>
-
         <div class="field">
           <label class="field-label" for="tgtSchema">Schema</label>
           <div class="select-wrap">
-            <select id="tgtSchema" disabled>
-              <option value="">Select schema…</option>
-            </select>
-            <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <select id="tgtSchema" disabled><option value="">Select schema…</option></select>
+            <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
           </div>
         </div>
-
         <div class="field">
           <label class="field-label" for="tgtTable">Table name</label>
           <input type="text" id="tgtTable" placeholder="e.g. sales_data" autocomplete="off" spellcheck="false" />
         </div>
-
         <div class="field">
           <label class="field-label">Write mode</label>
           <div class="radio-group">
             <label class="radio-label">
               <input type="radio" name="writeMode" value="create" checked />
-              <span class="radio-custom"></span>
-              Create new table
+              <span class="radio-custom"></span>Create new table
             </label>
             <label class="radio-label">
               <input type="radio" name="writeMode" value="append" />
-              <span class="radio-custom"></span>
-              Append to existing
+              <span class="radio-custom"></span>Append to existing
             </label>
           </div>
         </div>
       </div>
-
-      <!-- Progress / action -->
       <div class="action-row">
         <button class="btn btn-success btn-lg" id="uploadBtn" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></svg>
           Upload to Databricks
         </button>
         <div class="progress-log" id="progressLog"></div>
@@ -159,14 +173,13 @@
     <!-- Preview Card -->
     <section class="card d-none" id="previewCard">
       <div class="card-title">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
         Data Preview
         <span class="badge" id="previewBadge"></span>
       </div>
       <div class="table-wrap">
         <table class="data-table" id="previewTable">
-          <thead></thead>
-          <tbody></tbody>
+          <thead></thead><tbody></tbody>
         </table>
       </div>
     </section>
@@ -174,7 +187,6 @@
   </main>
 </div>
 
-<!-- Toast -->
 <div class="toast-container" id="toastContainer"></div>
 
 <script src="{{ url_for('static', filename='app.js') }}"></script>
